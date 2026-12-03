@@ -1,6 +1,4 @@
 // Phần duy nhất phụ thuộc vào Shopee.
-import { chromium, devices } from "playwright";
-
 export interface VideoResult {
   url?: string;         // link mp4 ưu tiên (bản không logo nếu có)
   fallbackUrl?: string; // bản có logo / bản gốc
@@ -50,6 +48,10 @@ export function parseCaption(desc: string): string {
 
 // Mở trang share-video bằng trình duyệt thật (headless), bắt request video và lưu nội dung JSON/JS để dò.
 async function capture(pageUrl: string) {
+  let pw: typeof import("playwright");
+  try { pw = await import("playwright"); }
+  catch { return { mp4: [] as string[], bodies: [] as { url: string; text: string }[] }; }
+  const { chromium, devices } = pw;
   const browser = await chromium.launch();
   const found = new Set<string>();
   const bodies: { url: string; text: string }[] = [];
@@ -90,7 +92,8 @@ async function probeVariants(sample: string) {
       const r = await fetch(url, { method: "HEAD", headers: { "User-Agent": UA, Referer: "https://sv.shopee.vn/" } });
       const size = Number(r.headers.get("content-length") ?? 0);
       console.log("[variant]", r.status, size, label, url);
-      if (r.ok) out.push({ url, size, label });
+      // File dưới ~100 KB không phải video thật (vd. file giữ chỗ 9,5 KB), bỏ qua.
+      if (r.ok && size > 100_000) out.push({ url, size, label });
     } catch { console.log("[variant] lỗi kết nối", url); }
   }
   return out;

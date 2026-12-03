@@ -1,8 +1,35 @@
 import express from "express";
 import { Readable } from "node:stream";
+import { timingSafeEqual } from "node:crypto";
+import { networkInterfaces } from "node:os";
 import { resolveVideo } from "./resolve.js";
 
+const HOST = process.env.HOST ?? "127.0.0.1";
+const PORT = Number(process.env.PORT ?? 3000);
+const PASSWORD = process.env.PASSWORD ?? "";
+const loopback = HOST === "127.0.0.1" || HOST === "localhost";
+if (!loopback && !PASSWORD) {
+  console.error("Khi mở ra ngoài localhost phải đặt biến môi trường PASSWORD.");
+  process.exit(1);
+}
+
 const app = express();
+
+// Đăng nhập bằng mật khẩu (Basic auth, tên đăng nhập để trống hoặc gì cũng được).
+if (PASSWORD) {
+  const want = Buffer.from(PASSWORD);
+  app.use((req, res, next) => {
+    const [scheme, b64] = (req.headers.authorization ?? "").split(" ");
+    if (scheme === "Basic" && b64) {
+      const decoded = Buffer.from(b64, "base64").toString();
+      const got = Buffer.from(decoded.slice(decoded.indexOf(":") + 1));
+      if (got.length === want.length && timingSafeEqual(got, want)) return next();
+    }
+    res.setHeader("WWW-Authenticate", 'Basic realm="shopee-dl"');
+    res.status(401).send("Cần mật khẩu");
+  });
+}
+
 app.use(express.json());
 app.use(express.static("public"));
 
@@ -36,4 +63,10 @@ app.get("/api/download", async (req, res) => {
   Readable.fromWeb(upstream.body as any).pipe(res); // stream thẳng, không encode lại
 });
 
-app.listen(3000, "127.0.0.1", () => console.log("http://localhost:3000"));
+app.listen(PORT, HOST, () => {
+  console.log(`Máy tính: http://localhost:${PORT}`);
+  if (!loopback) {
+    for (const list of Object.values(networkInterfaces()))
+      for (const i of list ?? []) if (i.family === "IPv4" && !i.internal) console.log(`Điện thoại: http://${i.address}:${PORT}`);
+  }
+});
