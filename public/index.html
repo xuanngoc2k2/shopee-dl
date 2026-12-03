@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tải video Shopee</title>
+<style>
+:root{--bg:#fff;--fg:#1c1c1c;--mut:#6b6b6b;--line:#d9d9d9;--acc:#d0011b;--ok:#0a7d33}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#ff5a6e;--ok:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:720px;margin:0 auto;padding:24px 16px}
+h1{font-size:1.4rem;margin:0 0 16px}
+textarea{width:100%;min-height:120px;padding:10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;font:inherit}
+button,a.btn{display:inline-block;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer;text-decoration:none}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible,a.btn:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.item{border:1px solid var(--line);border-radius:6px;padding:12px;margin-top:12px}
+.tag{font-size:.85rem;color:var(--mut)} .nologo{color:var(--ok)} .err{color:var(--acc)}
+.cap{white-space:pre-wrap;margin:8px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Tải video Shopee</h1>
+<textarea id="links" placeholder="Dán link chia sẻ, mỗi dòng một link"></textarea>
+<div class="row"><button class="primary" id="go">Xử lý link</button></div>
+<div id="out"></div>
+</main>
+<script>
+const out = document.getElementById("out");
+const stamp = () => new Date().toISOString().replace(/[-:T]/g,"").slice(0,14);
+
+document.getElementById("go").onclick = async () => {
+  const urls = document.getElementById("links").value.split(/\s+/).filter(Boolean);
+  if (!urls.length) { out.textContent = "Dán ít nhất 1 link."; return; }
+  out.textContent = "Đang xử lý...";
+  let items;
+  try {
+    const res = await fetch("/api/resolve", {
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ urls })
+    });
+    if (!(res.headers.get("content-type") || "").includes("json")) {
+      throw new Error("Không kết nối được server. Hãy chạy `npm run dev` và mở http://localhost:3000 (không mở file index.html trực tiếp).");
+    }
+    ({ items } = await res.json());
+  } catch (e) {
+    out.textContent = e.message;
+    return;
+  }
+  out.innerHTML = "";
+  items.forEach((it, i) => {
+    const box = document.createElement("div"); box.className = "item";
+    if (!it.ok) { box.innerHTML = '<div class="err"></div>'; box.firstChild.textContent = it.error; out.append(box); return; }
+    const name = stamp() + "_" + (i + 1);
+    const tag = document.createElement("div"); tag.className = "tag " + (it.hasLogo ? "" : "nologo");
+    tag.textContent = (it.url ? (it.hasLogo === undefined ? "Chưa xác định logo" : it.hasLogo ? "Có logo" : "Không logo") : (it.note || "")) + (it.author ? " · @" + it.author : "");
+    const cap = document.createElement("div"); cap.className = "cap"; cap.textContent = it.caption || "(không có caption)";
+    const row = document.createElement("div"); row.className = "row";
+    const dl = document.createElement("a"); dl.className = "btn"; dl.textContent = "Tải video";
+    if (it.url) dl.href = "/api/download?name=" + name + "&url=" + encodeURIComponent(it.url);
+    else { dl.removeAttribute("href"); dl.setAttribute("aria-disabled", "true"); dl.style.opacity = ".4"; dl.title = it.note || "Chưa có link video"; }
+    const cp = document.createElement("button"); cp.textContent = "Sao chép caption";
+    cp.onclick = async () => { await navigator.clipboard.writeText(it.caption || ""); cp.textContent = "Đã sao chép"; };
+    const tx = document.createElement("a"); tx.className = "btn"; tx.textContent = "Tải caption .txt";
+    tx.href = URL.createObjectURL(new Blob([it.caption || ""], { type: "text/plain;charset=utf-8" }));
+    tx.download = name + ".txt";
+    row.append(dl, cp, tx);
+    (it.variants || []).forEach((v, k) => {
+      const a = document.createElement("a"); a.className = "btn";
+      a.textContent = v.label + " (" + (v.size / 1048576).toFixed(1) + " MB)";
+      a.href = "/api/download?name=" + name + "_v" + (k + 1) + "&url=" + encodeURIComponent(v.url);
+      row.append(a);
+    });
+    box.append(tag, cap, row); out.append(box);
+  });
+};
+</script>
+</body>
+</html>
